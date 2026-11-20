@@ -12,7 +12,7 @@ import (
 	"github.com/mahdi-lnx/lvs/internal/cli"
 )
 
-func run(ctx *context.Context, config cli.Config, logger *slog.Logger) error {
+func run(ctx context.Context, config cli.Config, logger *slog.Logger) error {
 	//TODO: completet this function
 
 	return nil
@@ -41,5 +41,5 @@ func main() {
 
 	ctx := context.TODO()
 
-	run(&ctx, appConfig, logger)
+	run(ctx, appConfig, logger)
 }
