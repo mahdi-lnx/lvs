@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/mahdi-lnx/lv/internal/cli"
+	"github.com/mahdi-lnx/lvs/internal/cli"
 )
 
 func run(config cli.Config, logger *log.Logger) error {
@@ -37,8 +37,6 @@ func main() {
 		}
 		logger.Fatalln(fmt.Errorf("%w\n", err))
 	}
-
-	fmt.Println(appConfig)
 
 	run(appConfig, logger)
 }
