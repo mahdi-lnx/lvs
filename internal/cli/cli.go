@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"time"
 )
 
 // Config defines a cli config
@@ -25,11 +26,17 @@ type Config struct {
 	// An empty string means the IPs of all network interfaces
 	Addr string
 
-	// Defines the verbosity of the app
+	// Verbose defines the verbosity of the app
 	Verbose bool
 
-	// The file path to watch for changes
+	// Watch defines the file path to watch for changes
 	Watch string
+
+	// ReloadDelay defines the delay after the last file change before reloading the browser
+	ReloadDelay time.Duration
+
+	// Ignore defines a list of file paths to ignore
+	Ignore []string
 }
 
 // Parse parses args with the field values
@@ -49,6 +56,11 @@ func (c *Config) Parse(args []string) error {
 	flagSet.StringVar(&tempC.Addr, "hostname", tempC.Addr, "The hostname of the network interface for the server to use")
 	flagSet.BoolVar(&tempC.Verbose, "verbose", tempC.Verbose, "The verbosity of the server")
 	flagSet.StringVar(&tempC.Watch, "watch", tempC.Watch, "The file path to watch for changes")
+	flagSet.DurationVar(&tempC.ReloadDelay, "reload-delay", tempC.ReloadDelay, "The delay after the last file change before reloading the browser")
+
+	// TODO: handle tempC.Ignore
+	// and make sure that c.Ignore doesnt get mutated if parse fails 
+	
 
 	err := flagSet.Parse(args)
 
@@ -78,6 +90,10 @@ func (c *Config) validate() error {
 
 	if _, err := net.LookupIP(c.Addr); c.Addr != "" && err != nil {
 		errs = append(errs, fmt.Errorf("Could not resolve Addr '%s': %w", c.Addr, err))
+	}
+
+	if c.ReloadDelay < 0{
+		errs = append(errs, errors.New("A valid 'reload-delay' be positive"))
 	}
 
 	if _, err := os.Stat(c.Watch); err != nil {
