@@ -24,6 +24,16 @@ func main() {
 		Port:    5173,
 		Verbose: true,
 		Watch:   filepath.Join("."),
+		Ignore: []string{
+			// common files/dirs paths to ignore in the js community
+			filepath.Join(".git"),
+			filepath.Join("node_modules"),
+			filepath.Join(".env"),
+			filepath.Join(".env.*"),
+			filepath.Join("build"),
+			filepath.Join("dist"),
+			filepath.Join(".next"),
+		},
 	}
 
 	err := appConfig.Parse(os.Args[1:])
