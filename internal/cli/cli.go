@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -48,6 +49,8 @@ func (c *Config) Parse(args []string) error {
 
 	// create a copy of the Config
 	tempC := *c
+	tempC.Ignore = make([]string, len(c.Ignore))
+	copy(tempC.Ignore, c.Ignore)
 
 	flagSet := flag.NewFlagSet("lvs", flag.ContinueOnError)
 
@@ -57,9 +60,16 @@ func (c *Config) Parse(args []string) error {
 	flagSet.BoolVar(&tempC.Verbose, "verbose", tempC.Verbose, "The verbosity of the server")
 	flagSet.StringVar(&tempC.Watch, "watch", tempC.Watch, "The file path to watch for changes")
 	flagSet.DurationVar(&tempC.ReloadDelay, "reload-delay", tempC.ReloadDelay, "The delay after the last file change before reloading the browser")
+	flagSet.Func("ignore", "The file paths to ignore", func(arg string) error{
+		arg = strings.TrimSpace(arg)
+		
+		for _, path := range strings.Split(arg, ","){
+			path = strings.TrimSpace(path)
+			tempC.Ignore = append(tempC.Ignore, path)
+		}
 
-	// TODO: handle tempC.Ignore
-	// and make sure that c.Ignore doesnt get mutated if parse fails 
+		return nil
+	})
 	
 
 	err := flagSet.Parse(args)
@@ -96,9 +106,12 @@ func (c *Config) validate() error {
 		errs = append(errs, errors.New("A valid 'reload-delay' be positive"))
 	}
 
+	// check if the watch path exist
 	if _, err := os.Stat(c.Watch); err != nil {
 		errs = append(errs, err)
 	}
+
+	// we dont need to check if the paths in c.Ignore exist
 
 	return errors.Join(errs...)
 }
