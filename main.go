@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,7 +12,7 @@ import (
 	"github.com/mahdi-lnx/lvs/internal/cli"
 )
 
-func run(config cli.Config, logger *slog.Logger) error {
+func run(ctx *context.Context, config cli.Config, logger *slog.Logger) error {
 	//TODO: completet this function
 
 	return nil
@@ -38,5 +39,7 @@ func main() {
 
 	logger := newAppLogger(appConfig.Verbose)
 
-	run(appConfig, logger)
+	ctx := context.TODO()
+
+	run(&ctx, appConfig, logger)
 }
