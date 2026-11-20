@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"os"
 )
 
 // Config defines a cli config
@@ -26,6 +27,12 @@ type Config struct {
 
 	// Defines the verbosity of the app
 	Verbose bool
+
+	// The dir/file to watch for changes
+	//
+	// If a dir path is given, then the watch
+	// will be recursive
+	Watch string
 }
 
 // Parse parses args with the field values
@@ -44,6 +51,7 @@ func (c *Config) Parse(args []string) error {
 	flagSet.IntVar(&tempC.Port, "port", tempC.Port, "The tcp port number that the server listens on")
 	flagSet.StringVar(&tempC.Addr, "hostname", tempC.Addr, "The hostname of the network interface for the server to use")
 	flagSet.BoolVar(&tempC.Verbose, "verbose", tempC.Verbose, "The verbosity of the server")
+	flagSet.StringVar(&tempC.Watch, "watch", tempC.Watch, "The dir/file path to watch for changes")
 
 	err := flagSet.Parse(args)
 
@@ -73,6 +81,10 @@ func (c *Config) validate() error {
 
 	if _, err := net.LookupIP(c.Addr); c.Addr != "" && err != nil {
 		errs = append(errs, fmt.Errorf("Could not resolve Addr '%s': %w", c.Addr, err))
+	}
+
+	if _, err := os.Stat(c.Watch); err != nil {
+		errs = append(errs, err)
 	}
 
 	return errors.Join(errs...)

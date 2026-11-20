@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/mahdi-lnx/lv/internal/cli"
 )
@@ -24,6 +25,7 @@ func main() {
 		Addr:    "localhost",
 		Port:    5173,
 		Verbose: true,
+		Watch:   filepath.Join("."),
 	}
 
 	err := appConfig.Parse(os.Args[1:])
