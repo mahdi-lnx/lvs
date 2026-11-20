@@ -62,12 +62,12 @@ func (c *Config) Parse(args []string) error {
 	flagSet.BoolVar(&tempC.Verbose, "verbose", tempC.Verbose, "The verbosity of the server")
 	flagSet.StringVar(&tempC.Watch, "watch", tempC.Watch, "The file path to watch for changes")
 	flagSet.DurationVar(&tempC.ReloadDelay, "reload-delay", tempC.ReloadDelay, "The delay after the last file change before reloading the browser")
-	flagSet.Func("ignore", "The file paths to ignore", func(arg string) error{
+	flagSet.Func("ignore", "The file paths to ignore", func(arg string) error {
 		ignoreFlagProvided = true
 
 		arg = strings.TrimSpace(arg)
 
-		if arg == ""{
+		if arg == "" {
 			// "" means the user doesnt want to ignore any path
 			tempC.Ignore = tempC.Ignore[:0] // take an empty slice out of tempC.Ignore which preserves the cap
 			return nil
@@ -76,10 +76,10 @@ func (c *Config) Parse(args []string) error {
 		// even if the a prev --ignore="" was provided, the arg provided to this function
 		// takes precedence
 
-		for _, path := range strings.Split(arg, ","){
+		for _, path := range strings.Split(arg, ",") {
 			path = strings.TrimSpace(path)
 
-			if path == ""{
+			if path == "" {
 				return errors.New("malformed path")
 			}
 
@@ -88,7 +88,6 @@ func (c *Config) Parse(args []string) error {
 
 		return nil
 	})
-	
 
 	err := flagSet.Parse(args)
 
@@ -96,7 +95,7 @@ func (c *Config) Parse(args []string) error {
 		return err
 	}
 
-	if !ignoreFlagProvided{
+	if !ignoreFlagProvided {
 		tempC.Ignore = append(tempC.Ignore, c.Ignore...)
 	}
 
@@ -124,7 +123,7 @@ func (c *Config) validate() error {
 		errs = append(errs, fmt.Errorf("Could not resolve Addr '%s': %w", c.Addr, err))
 	}
 
-	if c.ReloadDelay < 0{
+	if c.ReloadDelay < 0 {
 		errs = append(errs, errors.New("A valid 'reload-delay' be positive"))
 	}
 

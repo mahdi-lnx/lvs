@@ -51,9 +51,5 @@ func main() {
 
 	ctx := context.TODO()
 
-	fmt.Println(appConfig.Ignore)
-
-	return
-
 	run(ctx, appConfig, logger)
 }
