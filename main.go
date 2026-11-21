@@ -5,18 +5,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/mahdi-lnx/lvs/internal/cli"
 )
-
-func run(ctx context.Context, config cli.Config, logger *slog.Logger) error {
-	//TODO: completet this function
-
-	return nil
-}
 
 func main() {
 	appConfig := cli.Config{
