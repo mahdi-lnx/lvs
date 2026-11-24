@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"strings"
 	"time"
+
+	multivalueflag "github.com/mahdi-lnx/lvs/internal/multivalueflag"
 )
 
 // Config defines a cli config
@@ -51,8 +52,6 @@ func (c *Config) Parse(args []string) error {
 
 	// create a copy of the Config
 	tempC := *c
-	tempC.Ignore = make([]string, 0, len(c.Ignore))
-	ignoreFlagProvided := false // used to indicate if the user provided --ignore
 
 	flagSet := flag.NewFlagSet("lvs", flag.ContinueOnError)
 
@@ -62,32 +61,9 @@ func (c *Config) Parse(args []string) error {
 	flagSet.BoolVar(&tempC.Verbose, "verbose", tempC.Verbose, "The verbosity of the server")
 	flagSet.StringVar(&tempC.Watch, "watch", tempC.Watch, "The file path to watch for changes")
 	flagSet.DurationVar(&tempC.ReloadDelay, "reload-delay", tempC.ReloadDelay, "The delay after the last file change before reloading the browser")
-	flagSet.Func("ignore", "The file paths to ignore", func(arg string) error {
-		ignoreFlagProvided = true
 
-		arg = strings.TrimSpace(arg)
-
-		if arg == "" {
-			// "" means the user doesnt want to ignore any path
-			tempC.Ignore = tempC.Ignore[:0] // take an empty slice out of tempC.Ignore which preserves the cap
-			return nil
-		}
-
-		// even if the a prev --ignore="" was provided, the arg provided to this function
-		// takes precedence
-
-		for _, path := range strings.Split(arg, ",") {
-			path = strings.TrimSpace(path)
-
-			if path == "" {
-				return errors.New("malformed path")
-			}
-
-			tempC.Ignore = append(tempC.Ignore, path)
-		}
-
-		return nil
-	})
+	ignoreFlag := &multivalueflag.MultiValueFlag[string]{FlagName: "ignore", DefaultValues: tempC.Ignore}
+	flagSet.Var(ignoreFlag, "ignore", "The file paths to ignore")
 
 	err := flagSet.Parse(args)
 
@@ -95,9 +71,7 @@ func (c *Config) Parse(args []string) error {
 		return err
 	}
 
-	if !ignoreFlagProvided {
-		tempC.Ignore = append(tempC.Ignore, c.Ignore...)
-	}
+	tempC.Ignore = ignoreFlag.GetFinalFlagValue()
 
 	err = tempC.validate()
 
