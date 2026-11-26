@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 // Watcher defines a file system watcher
@@ -21,6 +23,7 @@ type Watcher struct {
 
 func (w *Watcher) Watch(ctx context.Context) error {
 	//TODO: implement this function
+	w, err := fsnotify.NewWatcher()
 
 	return nil
 }
