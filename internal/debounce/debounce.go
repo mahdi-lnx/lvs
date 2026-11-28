@@ -7,7 +7,7 @@ import (
 )
 
 // Debouncer defines a type capable of debouncing
-type debouncer struct {
+type Debouncer struct {
 	duration time.Duration
 	mutex    sync.Mutex
 	timer    *time.Timer
@@ -16,7 +16,7 @@ type debouncer struct {
 // Debounce debounces a function
 //
 // Debounce is safe for concurrent use
-func (d *debouncer) Debounce(fn func()) {
+func (d *Debouncer) Debounce(fn func()) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 
@@ -28,8 +28,8 @@ func (d *debouncer) Debounce(fn func()) {
 }
 
 // NewDebouncer creates a new [debouncer]
-func NewDebouncer(duration time.Duration) *debouncer {
-	return &debouncer{
+func NewDebouncer(duration time.Duration) *Debouncer {
+	return &Debouncer{
 		duration: duration,
 	}
 }
