@@ -54,11 +54,11 @@ func (w *Watcher) Watch(ctx context.Context, opts fsnotify.Op, listener func(fsn
 
 	newW, err := fsnotify.NewWatcher()
 
+	// we will close newW iff ctx has been cancelled/reached its deadline
+
 	if err != nil {
 		return err
 	}
-
-	defer newW.Close()
 
 	err = filepath.WalkDir(w.root, func(path string, d fs.DirEntry, err error) error {
 
@@ -83,44 +83,62 @@ func (w *Watcher) Watch(ctx context.Context, opts fsnotify.Op, listener func(fsn
 		return &WatcherInitError{cause: err}
 	}
 
+	doneCh := make(chan any)
+
 	go func() {
+	loop:
 		for {
 			select {
 			case err, ok := <-newW.Errors:
 				if !ok {
-					return
+					break loop
 				}
 				w.logger.Warn(
 					"TODO: log something err with the",
 					"some-key", err.Error(),
 				)
+				if ctx.Err() != nil {
+					break loop
+				}
 			case <-ctx.Done():
-				return
+				break loop
 			}
 		}
+		doneCh <- 0
 	}()
 
 	go func() {
+	loop:
 		for {
 			select {
-			case event := <-newW.Events:
-				//TODO: may need to check for ctx.Error or something also here
+			case event, ok := <-newW.Events:
+				if !ok || ctx.Err() != nil {
+					break loop
+				}
 
 				w.debouncer.Debounce(func() {
 					// we will only call the listener
 					// if the operation of the event
 					// is supported by the opts argument
-					if event.Has(opts) {
+					// and ctx has not been cancelled/reached its deadline
+					if event.Has(opts) && ctx.Err() == nil {
 						listener(event)
 					}
 				})
 			case <-ctx.Done():
-				return
+				break loop
 			}
 		}
+		doneCh <- 0
 	}()
 
 	<-ctx.Done()
+	newW.Close()
+
+	// wait for the error handling and event handling goroutines to be done
+	<-doneCh
+	<-doneCh
+	close(doneCh)
 
 	return nil
 }
