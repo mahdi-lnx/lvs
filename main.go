@@ -13,10 +13,11 @@ import (
 
 func main() {
 	appConfig := cli.Config{
-		Addr:    "localhost",
-		Port:    5173,
-		Verbose: true,
-		Watch:   filepath.Join("."),
+		Addr:      "localhost",
+		Port:      5173,
+		Verbose:   true,
+		Watch:     filepath.Join("."),
+		Recursive: true,
 		Ignore: []string{
 			// common files/dirs paths to ignore in the js community
 			filepath.Join(".git"),
