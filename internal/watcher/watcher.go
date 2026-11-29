@@ -1,17 +1,22 @@
-// package watcher implements lvs's file system watching
+// package watcher implements recursive file system watching
+// with configurable ignore patterns and event debouncing
 package watcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/mahdi-lnx/lvs/internal/debounce"
+	"github.com/mahdi-lnx/lvs/internal/filepathutil"
 )
 
 // WatcherInitError defines an error that occurs when initilizing a watcher
@@ -32,36 +37,165 @@ type Watcher struct {
 	// logger is the [slog.Logger] used to log events
 	logger *slog.Logger
 
-	// root defines the root dir where the [Watcher] watches
-	// recursively downwards
+	// root defines the root dir where the [Watcher] watches recursively downwards
 	root string
 
-	// ignorePaths contains absolute file paths to skip
-	ignorePaths []string
+	// ignorePatterns contains filePath patterns to ignore
+	ignorePatterns []string
 
-	debouncer *debounce.Debouncer
+	// debounceDuration is duration passed to [debounce.Debouncer] internally by [Watcher.Watch]
+	debounceDuration time.Duration
 }
 
-// Watch watches [Watcher.root] recursively, ignoring any pattern that matches
-// [Watcher.ignorePaths]
+// Watch recursively watches [Watcher.root], ignoring paths
+// that match [Watcher.ignorePatterns].
 //
-// # Watch is a blocking function and will auto close once it returns
+// Events matching any of the requested operations are debounced
+// before being passed to listener.
 //
-// if the initilization of Watch is successfull, it will only return when ctx is cancelled
-// or its deadline is reached
-func (w *Watcher) Watch(ctx context.Context, opts fsnotify.Op, listener func(fsnotify.Event)) error {
-	//TODO: implement this function
+// Watch blocks until the context is canceled or both underlying
+// watcher channels are closed.
+func (w *Watcher) Watch(ctx context.Context, ops fsnotify.Op, listener func(fsnotify.Event)) error {
 
-	newW, err := fsnotify.NewWatcher()
-
-	// we will close newW iff ctx has been cancelled/reached its deadline
+	fsw, err := fsnotify.NewWatcher()
 
 	if err != nil {
 		return err
 	}
 
-	err = filepath.WalkDir(w.root, func(path string, d fs.DirEntry, err error) error {
+	defer fsw.Close()
 
+	err = w.addDirsRecursively(w.root, fsw)
+
+	if err != nil {
+		return &WatcherInitError{cause: err}
+	}
+
+	wg := sync.WaitGroup{}
+
+	// Handle events and errors independently so that directory
+	// registration does not block error processing.
+
+	wg.Go(func() {
+		w.handleErrors(ctx, fsw)
+	})
+
+	wg.Go(func() {
+		w.handleEvents(ctx, fsw, ops, listener)
+	})
+
+	wg.Wait()
+
+	return nil
+}
+
+// handleEvents processes file system events from fsw, registers newly
+// created non-ignored directories, and passes matching events to listener
+// after debouncing
+//
+// It blocks until the context is canceled or the events channel is closed
+func (w *Watcher) handleEvents(
+	ctx context.Context, fsw *fsnotify.Watcher,
+	ops fsnotify.Op, listener func(fsnotify.Event),
+) {
+	debouncer := debounce.NewDebouncer(w.debounceDuration)
+
+	for {
+		select {
+		case event, ok := <-fsw.Events:
+			if !ok || ctx.Err() != nil {
+				return
+			}
+
+			ignore, err := w.isIgnored(event.Name)
+
+			if err != nil {
+				w.logger.Warn(
+					"failed to match ignore patterns",
+					"path", event.Name,
+					"error", err,
+				)
+				continue
+			}
+
+			if ignore {
+				continue
+			}
+
+			// we have to handle create events regardless
+			// wether the user wanted to watch for create events or not
+
+			if event.Has(fsnotify.Create) {
+				stat, err := os.Stat(event.Name)
+
+				if err != nil {
+					if !errors.Is(err, fs.ErrNotExist) {
+						w.logger.Warn(
+							"failed to inspect created path",
+							"path", event.Name,
+							"error", err,
+						)
+					}
+
+					continue
+
+				} else if stat.IsDir() {
+					// only add the path if its a dir because if its a file, then its parent dir
+					// is already bieng watched
+
+					if err := w.addDirsRecursively(event.Name, fsw); err != nil {
+						w.logger.Warn(
+							"failed to watch newly created directory",
+							"path", event.Name,
+							"error", err,
+						)
+						continue
+					}
+				}
+			}
+
+			if !event.Has(ops) {
+				continue
+			}
+
+			debouncer.Debounce(func() {
+				if ctx.Err() == nil {
+					listener(event)
+				}
+			})
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// handleErrors receives and logs errors from fsw until the context
+// is canceled or the errors channel is close
+func (w *Watcher) handleErrors(ctx context.Context, fsw *fsnotify.Watcher) {
+	for {
+		select {
+		case err, ok := <-fsw.Errors:
+			if !ok {
+				return
+			}
+			w.logger.Warn(
+				"file system watcher error",
+				"root", w.root,
+				"error", err,
+			)
+			if ctx.Err() != nil {
+				return
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// addDirsRecursively registers the given directory and its
+// non-ignored subdirectories with fsw
+func (w *Watcher) addDirsRecursively(rootPath string, fsw *fsnotify.Watcher) error {
+	return filepath.WalkDir(rootPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -71,82 +205,40 @@ func (w *Watcher) Watch(ctx context.Context, opts fsnotify.Op, listener func(fsn
 			return nil
 		}
 
-		// TODO: add a check here to see if the current dir is a match for one of
-		// paths in w.ignorePaths
-		//
-		// return [fs.SkipDir] if true
+		ignoreCurrentDir, err := w.isIgnored(path)
 
-		return newW.Add(path)
+		if err != nil {
+			return err
+		}
+
+		if ignoreCurrentDir {
+			return fs.SkipDir
+		}
+
+		return fsw.Add(path)
 	})
+}
+
+// isIgnored reports whether absPath matches any of the watcher's
+// ignore patterns relative to the watcher's root
+func (w *Watcher) isIgnored(absPath string) (bool, error) {
+	relPath, err := filepath.Rel(w.root, absPath)
 
 	if err != nil {
-		return &WatcherInitError{cause: err}
+		return false, err
 	}
-
-	doneCh := make(chan any)
-
-	go func() {
-	loop:
-		for {
-			select {
-			case err, ok := <-newW.Errors:
-				if !ok {
-					break loop
-				}
-				w.logger.Warn(
-					"TODO: log something err with the",
-					"some-key", err.Error(),
-				)
-				if ctx.Err() != nil {
-					break loop
-				}
-			case <-ctx.Done():
-				break loop
-			}
-		}
-		doneCh <- 0
-	}()
-
-	go func() {
-	loop:
-		for {
-			select {
-			case event, ok := <-newW.Events:
-				if !ok || ctx.Err() != nil {
-					break loop
-				}
-
-				w.debouncer.Debounce(func() {
-					// we will only call the listener
-					// if the operation of the event
-					// is supported by the opts argument
-					// and ctx has not been cancelled/reached its deadline
-					if event.Has(opts) && ctx.Err() == nil {
-						listener(event)
-					}
-				})
-			case <-ctx.Done():
-				break loop
-			}
-		}
-		doneCh <- 0
-	}()
-
-	<-ctx.Done()
-	newW.Close()
-
-	// wait for the error handling and event handling goroutines to be done
-	<-doneCh
-	<-doneCh
-	close(doneCh)
-
-	return nil
+	return filepathutil.MatchAnyPath(w.ignorePatterns, relPath)
 }
 
 // New creates a new [Watcher]
 //
-// path and ignorePaths could be absoulute/relative file paths
-func New(logger *slog.Logger, path string, ignorePaths []string, debounceDuration time.Duration) (*Watcher, error) {
+// The path may be absolute or relative. If it refers to a file,
+// its parent directory is used as the watcher's root
+//
+// Ignore patterns must be relative. Patterns without path separators
+// match base names at any directory depth, while patterns containing
+// path separators are evaluated relative to the watcher's root
+func New(logger *slog.Logger, path string, ignorePatterns []string, debounceDuration time.Duration) (*Watcher, error) {
 
 	absRootPath, err := filepath.Abs(path)
 
@@ -168,11 +260,20 @@ func New(logger *slog.Logger, path string, ignorePaths []string, debounceDuratio
 		absRootPath = filepath.Dir(absRootPath)
 	}
 
+	// we will reject any abs path
+	for _, ignorePattern := range ignorePatterns {
+		if filepath.IsAbs(ignorePattern) {
+			return nil, &WatcherInitError{
+				cause: fmt.Errorf("ignore pattern '%s' must be relative", ignorePattern),
+			}
+		}
+	}
+
 	newWatcher := &Watcher{
-		logger:      logger,
-		root:        absRootPath,
-		ignorePaths: ignorePaths,
-		debouncer:   debounce.NewDebouncer(debounceDuration),
+		logger:           logger,
+		root:             absRootPath,
+		ignorePatterns:   slices.Clone(ignorePatterns),
+		debounceDuration: debounceDuration,
 	}
 
 	return newWatcher, nil
