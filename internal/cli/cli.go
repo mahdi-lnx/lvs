@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"time"
+
+	multivalueflag "github.com/mahdi-lnx/lvs/internal/multivalueflag"
 )
 
 // Config defines a cli config
@@ -25,11 +28,19 @@ type Config struct {
 	// An empty string means the IPs of all network interfaces
 	Addr string
 
-	// Defines the verbosity of the app
+	// Verbose defines the verbosity of the app
 	Verbose bool
 
-	// The file path to watch for changes
+	// Watch defines the file path to watch for changes
 	Watch string
+
+	// ReloadDelay defines the delay after the last file change before reloading the browser
+	ReloadDelay time.Duration
+
+	// Ignore defines a list of file paths to ignore
+	//
+	// An empty slice means no path is to be ignored
+	Ignore []string
 }
 
 // Parse parses args with the field values
@@ -49,12 +60,18 @@ func (c *Config) Parse(args []string) error {
 	flagSet.StringVar(&tempC.Addr, "hostname", tempC.Addr, "The hostname of the network interface for the server to use")
 	flagSet.BoolVar(&tempC.Verbose, "verbose", tempC.Verbose, "The verbosity of the server")
 	flagSet.StringVar(&tempC.Watch, "watch", tempC.Watch, "The file path to watch for changes")
+	flagSet.DurationVar(&tempC.ReloadDelay, "reload-delay", tempC.ReloadDelay, "The delay after the last file change before reloading the browser")
+
+	ignoreFlag := &multivalueflag.MultiValueFlag[string]{FlagName: "ignore", DefaultValues: tempC.Ignore}
+	flagSet.Var(ignoreFlag, "ignore", "The file paths to ignore")
 
 	err := flagSet.Parse(args)
 
 	if err != nil {
 		return err
 	}
+
+	tempC.Ignore = ignoreFlag.GetFinalFlagValue()
 
 	err = tempC.validate()
 
@@ -80,9 +97,16 @@ func (c *Config) validate() error {
 		errs = append(errs, fmt.Errorf("Could not resolve Addr '%s': %w", c.Addr, err))
 	}
 
+	if c.ReloadDelay < 0 {
+		errs = append(errs, errors.New("A valid 'reload-delay' be positive"))
+	}
+
+	// check if the watch path exist
 	if _, err := os.Stat(c.Watch); err != nil {
 		errs = append(errs, err)
 	}
+
+	// we dont need to check if the paths in c.Ignore exist
 
 	return errors.Join(errs...)
 }

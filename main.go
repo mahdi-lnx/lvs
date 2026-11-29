@@ -1,21 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/mahdi-lnx/lvs/internal/cli"
 )
-
-func run(config cli.Config, logger *slog.Logger) error {
-	//TODO: completet this function
-
-	return nil
-}
 
 func main() {
 	appConfig := cli.Config{
@@ -23,6 +17,16 @@ func main() {
 		Port:    5173,
 		Verbose: true,
 		Watch:   filepath.Join("."),
+		Ignore: []string{
+			// common files/dirs paths to ignore in the js community
+			filepath.Join(".git"),
+			filepath.Join("node_modules"),
+			filepath.Join(".env"),
+			filepath.Join(".env.*"),
+			filepath.Join("build"),
+			filepath.Join("dist"),
+			filepath.Join(".next"),
+		},
 	}
 
 	err := appConfig.Parse(os.Args[1:])
@@ -38,5 +42,7 @@ func main() {
 
 	logger := newAppLogger(appConfig.Verbose)
 
-	run(appConfig, logger)
+	ctx := context.TODO()
+
+	run(ctx, appConfig, logger)
 }
