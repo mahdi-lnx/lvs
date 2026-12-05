@@ -5,11 +5,18 @@ import (
 	"io"
 	"slices"
 	"unicode"
+
+	"github.com/mahdi-lnx/lvs/internal/client"
 )
 
-var script = []byte(`
-	<!-- This code is injected by lvs. DO NOT TOUCH! -->
-`)
+// script contains the live-reload Js wrapped in HTML script tags
+// for injection into HTML documents
+var script = slices.Concat(
+	[]byte("<!-- Live-reload script injected by lvs -->"),
+	[]byte("<script>"),
+	client.Script,
+	[]byte("</script>"),
+)
 
 // asciiToLower returns a copy of s with ASCII uppercase letters
 // converted to lowercase, leaving non-ASCII bytes unchanged
