@@ -9,7 +9,7 @@ import (
 
 // NewRequestLogger creates middleware that logs incoming
 // HTTP requests and their processing duration
-func NewRequestLogger(logger slog.Logger) func(http.Handler) http.Handler {
+func NewRequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
