@@ -43,7 +43,12 @@ func main() {
 
 	logger := newAppLogger(appConfig.Verbose)
 
-	ctx := context.TODO()
+	ctx := context.TODO() //TODO: finish this ctx setup
 
-	run(ctx, appConfig, logger)
+	err = run(ctx, appConfig, logger)
+
+	if err != nil {
+		fmt.Fprintln(os.Stderr, fmt.Errorf("%w\n", err))
+		os.Exit(1)
+	}
 }
