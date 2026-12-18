@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/mahdi-lnx/lvs/internal/broadcaster"
 	"github.com/mahdi-lnx/lvs/internal/cli"
+	"github.com/mahdi-lnx/lvs/internal/filepathutil"
 	"github.com/mahdi-lnx/lvs/internal/handlers"
 	"github.com/mahdi-lnx/lvs/internal/watcher"
 )
@@ -19,13 +21,13 @@ import (
 func newServer(
 	ctx context.Context, config cli.Config,
 	b *broadcaster.Broadcaster[fsnotify.Event],
-	logger *slog.Logger,
+	root *os.Root, logger *slog.Logger,
 ) (*http.Server, error) {
 	//TODO: finish this function
 
 	mux := http.NewServeMux()
 
-	mux.Handle("GET /", handlers.NewStaticHandler(nil)) //TODO: pass the correct root
+	mux.Handle("GET /", handlers.NewStaticHandler(root))
 	mux.Handle("GET /_lvs/sse", handlers.NewSSEHandler(b, logger))
 
 	server := http.Server{
@@ -44,6 +46,14 @@ func newServer(
 
 func run(ctx context.Context, config cli.Config, logger *slog.Logger) error {
 	//TODO: completet this function
+
+	absRootPath, err := filepathutil.ResolveRootDir(config.Watch)
+
+	if err != nil {
+		return err
+	}
+
+	config.Watch = absRootPath
 
 	w, err := watcher.New(logger, config.Watch, config.Recursive, config.Ignore, config.ReloadDelay)
 
@@ -67,7 +77,15 @@ func run(ctx context.Context, config cli.Config, logger *slog.Logger) error {
 		})
 	})
 
-	server, err := newServer(ctx, config, b, logger)
+	root, err := os.OpenRoot(config.Watch)
+
+	if err != nil {
+		return err
+	}
+
+	defer root.Close()
+
+	server, err := newServer(ctx, config, b, root, logger)
 
 	if err != nil {
 		return err

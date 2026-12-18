@@ -242,38 +242,17 @@ func (w *Watcher) isIgnored(absPath string) (bool, error) {
 
 // New creates a new [Watcher]
 //
-// The path may be absolute or relative. If it refers to a file,
-// its parent directory is used as the watcher's root
+// # The root must be an abs dir path
 //
 // Ignore patterns must be relative. Patterns without path separators
 // match base names at any directory depth, while patterns containing
 // path separators are evaluated relative to the watcher's root
 func New(
-	logger *slog.Logger, path string, recursive bool,
+	logger *slog.Logger, root string, recursive bool,
 	ignorePatterns []string, debounceDuration time.Duration,
 ) (*Watcher, error) {
 
-	absRootPath, err := filepath.Abs(path)
-
-	if err != nil {
-		return nil, &WatcherInitError{
-			cause: fmt.Errorf("failed to resolve watch path: %w", err),
-		}
-	}
-
-	stat, err := os.Stat(absRootPath)
-
-	if err != nil {
-		return nil, &WatcherInitError{
-			cause: fmt.Errorf("failed to resolve watch path: %w", err),
-		}
-	}
-
-	if !stat.IsDir() {
-		absRootPath = filepath.Dir(absRootPath)
-	}
-
-	// we will reject any abs path
+	// we will reject any abs ignore path
 	for _, ignorePattern := range ignorePatterns {
 		if filepath.IsAbs(ignorePattern) {
 			return nil, &WatcherInitError{
@@ -285,7 +264,7 @@ func New(
 	newWatcher := &Watcher{
 		logger:           logger,
 		recursive:        recursive,
-		root:             absRootPath,
+		root:             root,
 		ignorePatterns:   slices.Clone(ignorePatterns),
 		debounceDuration: debounceDuration,
 	}
