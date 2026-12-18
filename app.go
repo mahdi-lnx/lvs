@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -18,82 +20,197 @@ import (
 	"github.com/mahdi-lnx/lvs/internal/watcher"
 )
 
+const (
+	// shutdownTimeout defines the max time allowed for graceful server shutdown
+	shutdownTimeout = time.Second * 7 // TODO: we may want to enable the user to config this
+
+	// broadcastTimeout defines the config for [broadcaster.Broadcaster.timeout]
+	broadcastTimeout = time.Millisecond * 100
+
+	// broadcastTimeout defines the config for [broadcaster.Broadcaster.buffSize]
+	subscriberBuffSize = 7
+)
+
+// newServer creates an HTTP server configured with the
+// static file and SSE handlers
 func newServer(
 	ctx context.Context, config cli.Config,
 	b *broadcaster.Broadcaster[fsnotify.Event],
 	root *os.Root, logger *slog.Logger,
-) (*http.Server, error) {
-	//TODO: finish this function
+) *http.Server {
 
 	mux := http.NewServeMux()
 
 	mux.Handle("GET /", handlers.NewStaticHandler(root))
 	mux.Handle("GET /_lvs/sse", handlers.NewSSEHandler(b, logger))
 
-	server := http.Server{
+	return &http.Server{
 		Addr: net.JoinHostPort(
 			config.Addr,
 			strconv.Itoa(config.Port),
 		),
 		Handler: mux,
+
+		// propagate application cancellation to all HTTP request
+		// contexts, allowing long-lived sse connections to terminate
+		// via shutdown
 		BaseContext: func(_ net.Listener) context.Context {
 			return ctx
 		},
 	}
-
-	return &server, nil
 }
 
+// shutdownServer attempts to gracefully shut down the server,
+// forcibly closing remaining connections if necessary
+func shutdownServer(server *http.Server, logger *slog.Logger) {
+
+	logger.Info(
+		"shutting down server",
+	)
+
+	// use an independent context because the application context
+	// has already been cancelled when shutdown begins
+	ctx, cancelCtx := context.WithTimeout(
+		context.Background(),
+		shutdownTimeout,
+	)
+
+	defer cancelCtx()
+
+	if err := server.Shutdown(ctx); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			logger.Warn(
+				"graceful shutdown timed out, closing remaining connections",
+			)
+		} else {
+			logger.Warn(
+				"graceful shutdown failed",
+				"error", err,
+			)
+		}
+
+		// force all connections to close
+		if err := server.Close(); err != nil {
+			logger.Error(
+				"failed to forcefully close the server",
+				"error", err,
+			)
+		}
+	}
+}
+
+// watchAndBroadcast watches for filesystem changes and
+// broadcasts the resulting events to subscribers
+//
+// It returns an error if the filesystem watcher fails
+func watchAndBroadcast(
+	ctx context.Context, w *watcher.Watcher,
+	b *broadcaster.Broadcaster[fsnotify.Event],
+	logger *slog.Logger,
+) error {
+
+	ops := fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename // operations to watch for
+
+	err := w.Watch(ctx, ops, func(event fsnotify.Event) {
+		failedIds := b.Broadcast(event)
+
+		if len(failedIds) > 0 {
+			logger.Warn(
+				"broadcast delivery timed out",
+				"file", event.Name,
+				"op", event.Op.String(),
+				"subscriber_ids", failedIds,
+			)
+		}
+	})
+
+	if err != nil {
+		return fmt.Errorf("failed to watch filesystem: %w", err)
+	}
+
+	return nil
+}
+
+// run initializes application dependencies and manages
+// the lifecycle of the HTTP server and filesystem watcher
 func run(ctx context.Context, config cli.Config, logger *slog.Logger) error {
-	//TODO: completet this function
+
+	childCtx, cancelChildCtx := context.WithCancel(ctx)
+
+	defer cancelChildCtx()
 
 	absRootPath, err := filepathutil.ResolveRootDir(config.Watch)
 
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to resolve root dir: %w", err)
 	}
 
 	config.Watch = absRootPath
 
-	w, err := watcher.New(logger, config.Watch, config.Recursive, config.Ignore, config.ReloadDelay)
-
-	if err != nil {
-		return err
-	}
-
-	b := broadcaster.New[fsnotify.Event](time.Millisecond*100, 7)
-
-	ops := fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename // operations to watch for
-
-	var wg sync.WaitGroup
-
-	wg.Go(func() {
-		w.Watch(ctx, ops, func(event fsnotify.Event) {
-			failedIds := b.Broadcast(event)
-
-			if failedIds != nil {
-				//TODO: log the failed ids
-			}
-		})
-	})
-
+	// restrict static file access to the resolved root directory
 	root, err := os.OpenRoot(config.Watch)
 
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to open root dir '%s': %w", config.Watch, err)
 	}
 
 	defer root.Close()
 
-	server, err := newServer(ctx, config, b, root, logger)
+	w, err := watcher.New(logger, config.Watch, config.Recursive, config.Ignore, config.ReloadDelay)
 
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to create a new watcher: %w", err)
 	}
 
-	server.ListenAndServe()
+	b := broadcaster.New[fsnotify.Event](broadcastTimeout, subscriberBuffSize)
+
+	server := newServer(childCtx, config, b, root, logger)
+
+	var wg sync.WaitGroup
+
+	var watchErr error
+
+	wg.Go(func() {
+		// start app shutdown when the watcher terminates.
+		// This is to gaurd againts cases such as when the watcher
+		// encounters an err but the childContext has not been cancelled
+
+		defer cancelChildCtx()
+
+		watchErr = watchAndBroadcast(childCtx, w, b, logger)
+	})
+
+	wg.Go(func() {
+		<-childCtx.Done()
+
+		shutdownServer(server, logger)
+	})
+
+	logger.Info(
+		"starting server",
+		"addr", server.Addr,
+		"watching", absRootPath,
+		"recursive", config.Recursive,
+		"reload_delay_seconds", config.ReloadDelay.Seconds(),
+	)
+
+	err = server.ListenAndServe()
+
+	// stop background operations even if the server
+	// terminates unexpectedly
+	cancelChildCtx()
 
 	wg.Wait()
 
-	return nil
+	logger.Info(
+		"server shutdown",
+	)
+
+	if !errors.Is(err, http.ErrServerClosed) {
+		err = fmt.Errorf("failed to start the server: %w", err)
+	} else {
+		err = nil
+	}
+
+	return errors.Join(watchErr, err)
 }
