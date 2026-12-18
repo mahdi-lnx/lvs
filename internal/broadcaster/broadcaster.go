@@ -127,11 +127,11 @@ func (b *Broadcaster[T]) Broadcast(data T) []int {
 	return failedIds
 }
 
-// NewBroadcaster creates a new [Broadcaster] with the
+// New creates a new [Broadcaster] with the
 // specified delivery timeout and subscriber buffer capacity
 //
 // The buffer size must not be negative
-func NewBroadcaster[T any](timeout time.Duration, buffSize int) *Broadcaster[T] {
+func New[T any](timeout time.Duration, buffSize int) *Broadcaster[T] {
 	return &Broadcaster[T]{
 		subscribers: map[int]chan<- T{},
 		mx:          &sync.Mutex{},
