@@ -17,6 +17,7 @@ import (
 	"github.com/mahdi-lnx/lvs/internal/cli"
 	"github.com/mahdi-lnx/lvs/internal/filepathutil"
 	"github.com/mahdi-lnx/lvs/internal/handlers"
+	"github.com/mahdi-lnx/lvs/internal/middlewares"
 	"github.com/mahdi-lnx/lvs/internal/watcher"
 )
 
@@ -41,7 +42,12 @@ func newServer(
 
 	mux := http.NewServeMux()
 
-	mux.Handle("GET /", handlers.NewStaticHandler(root))
+	mux.Handle(
+		"GET /",
+		middlewares.NewRequestLogger(logger)(
+			handlers.NewStaticHandler(root),
+		),
+	)
 	mux.Handle("GET /_lvs/sse", handlers.NewSSEHandler(b, logger))
 
 	return &http.Server{
