@@ -128,6 +128,10 @@ func NewStaticHandler(root *os.Root) http.Handler {
 			return
 		}
 
+		// prevent browsers from caching static responses so that
+		// they fetch fresh content on each reload
+		w.Header().Set("cache-control", "no-store")
+
 		http.ServeContent(w, r, relPath, stat.ModTime(), content)
 	})
 }
