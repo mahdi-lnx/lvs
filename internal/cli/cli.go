@@ -41,6 +41,9 @@ type Config struct {
 	//
 	// An empty slice means no path is to be ignored
 	Ignore []string
+
+	// recursive defines wether the dir watching should be recursive
+	Recursive bool
 }
 
 // Parse parses args with the field values
@@ -61,6 +64,7 @@ func (c *Config) Parse(args []string) error {
 	flagSet.BoolVar(&tempC.Verbose, "verbose", tempC.Verbose, "The verbosity of the server")
 	flagSet.StringVar(&tempC.Watch, "watch", tempC.Watch, "The file path to watch for changes")
 	flagSet.DurationVar(&tempC.ReloadDelay, "reload-delay", tempC.ReloadDelay, "The delay after the last file change before reloading the browser")
+	flagSet.BoolVar(&tempC.Recursive, "recursive", tempC.Recursive, "Recursively watch all non-ignored subdirectories")
 
 	ignoreFlag := &multivalueflag.MultiValueFlag[string]{FlagName: "ignore", DefaultValues: tempC.Ignore}
 	flagSet.Var(ignoreFlag, "ignore", "The file paths to ignore")

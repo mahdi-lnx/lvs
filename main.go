@@ -13,10 +13,11 @@ import (
 
 func main() {
 	appConfig := cli.Config{
-		Addr:    "localhost",
-		Port:    5173,
-		Verbose: true,
-		Watch:   filepath.Join("."),
+		Addr:      "localhost",
+		Port:      5173,
+		Verbose:   true,
+		Watch:     filepath.Join("."),
+		Recursive: true,
 		Ignore: []string{
 			// common files/dirs paths to ignore in the js community
 			filepath.Join(".git"),
@@ -42,7 +43,12 @@ func main() {
 
 	logger := newAppLogger(appConfig.Verbose)
 
-	ctx := context.TODO()
+	ctx := context.TODO() //TODO: finish this ctx setup
 
-	run(ctx, appConfig, logger)
+	err = run(ctx, appConfig, logger)
+
+	if err != nil {
+		fmt.Fprintln(os.Stderr, fmt.Errorf("%w\n", err))
+		os.Exit(1)
+	}
 }

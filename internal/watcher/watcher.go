@@ -37,24 +37,27 @@ type Watcher struct {
 	// logger is the [slog.Logger] used to log events
 	logger *slog.Logger
 
-	// root defines the root dir where the [Watcher] watches recursively downwards
+	// root defines the root dir where the [Watcher] watches
 	root string
+
+	// recursive specifies whether subdirectories are watched
+	recursive bool
 
 	// ignorePatterns contains filePath patterns to ignore
 	ignorePatterns []string
 
-	// debounceDuration is duration passed to [debounce.Debouncer] internally by [Watcher.Watch]
+	// debounceDuration is the duration passed to [debounce.Debouncer] internally by [Watcher.Watch]
 	debounceDuration time.Duration
 }
 
-// Watch recursively watches [Watcher.root], ignoring paths
-// that match [Watcher.ignorePatterns].
+// Watch watches the root directory and, if recursive watching
+// is enabled, its non-ignored subdirectories
 //
 // Events matching any of the requested operations are debounced
-// before being passed to listener.
+// before being passed to listener
 //
 // Watch blocks until the context is canceled or both underlying
-// watcher channels are closed.
+// watcher channels are closed
 func (w *Watcher) Watch(ctx context.Context, ops fsnotify.Op, listener func(fsnotify.Event)) error {
 
 	fsw, err := fsnotify.NewWatcher()
@@ -65,7 +68,7 @@ func (w *Watcher) Watch(ctx context.Context, ops fsnotify.Op, listener func(fsno
 
 	defer fsw.Close()
 
-	err = w.addDirsRecursively(w.root, fsw)
+	err = w.registerDir(w.root, fsw)
 
 	if err != nil {
 		return &WatcherInitError{cause: err}
@@ -89,9 +92,10 @@ func (w *Watcher) Watch(ctx context.Context, ops fsnotify.Op, listener func(fsno
 	return nil
 }
 
-// handleEvents processes file system events from fsw, registers newly
-// created non-ignored directories, and passes matching events to listener
-// after debouncing
+// handleEvents processes file system events from fsw and registers
+// newly created non-ignored directories when recursive watching is enabled
+//
+// # Matching events are debounced before being passed to listener
 //
 // It blocks until the context is canceled or the events channel is closed
 func (w *Watcher) handleEvents(
@@ -122,10 +126,7 @@ func (w *Watcher) handleEvents(
 				continue
 			}
 
-			// we have to handle create events regardless
-			// wether the user wanted to watch for create events or not
-
-			if event.Has(fsnotify.Create) {
+			if event.Has(fsnotify.Create) && w.recursive {
 				stat, err := os.Stat(event.Name)
 
 				if err != nil {
@@ -140,10 +141,7 @@ func (w *Watcher) handleEvents(
 					continue
 
 				} else if stat.IsDir() {
-					// only add the path if its a dir because if its a file, then its parent dir
-					// is already bieng watched
-
-					if err := w.addDirsRecursively(event.Name, fsw); err != nil {
+					if err := w.registerDir(event.Name, fsw); err != nil {
 						w.logger.Warn(
 							"failed to watch newly created directory",
 							"path", event.Name,
@@ -192,9 +190,16 @@ func (w *Watcher) handleErrors(ctx context.Context, fsw *fsnotify.Watcher) {
 	}
 }
 
-// addDirsRecursively registers the given directory and its
-// non-ignored subdirectories with fsw
-func (w *Watcher) addDirsRecursively(rootPath string, fsw *fsnotify.Watcher) error {
+// registerDir registers the given directory with fsw.
+//
+// # If recursive watching is enabled, it also registers its non-ignored subdirectories
+//
+// The watcher's original root (i.e, [Watcher.root]) is always registered
+func (w *Watcher) registerDir(rootPath string, fsw *fsnotify.Watcher) error {
+	if !w.recursive {
+		return fsw.Add(rootPath)
+	}
+
 	return filepath.WalkDir(rootPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -203,6 +208,11 @@ func (w *Watcher) addDirsRecursively(rootPath string, fsw *fsnotify.Watcher) err
 		if !d.IsDir() {
 			// we will only watch dirs
 			return nil
+		}
+
+		if path == w.root {
+			// always register [Watcher.root]
+			return fsw.Add(path)
 		}
 
 		ignoreCurrentDir, err := w.isIgnored(path)
@@ -232,35 +242,17 @@ func (w *Watcher) isIgnored(absPath string) (bool, error) {
 
 // New creates a new [Watcher]
 //
-// The path may be absolute or relative. If it refers to a file,
-// its parent directory is used as the watcher's root
+// # The root must be an abs dir path
 //
 // Ignore patterns must be relative. Patterns without path separators
 // match base names at any directory depth, while patterns containing
 // path separators are evaluated relative to the watcher's root
-func New(logger *slog.Logger, path string, ignorePatterns []string, debounceDuration time.Duration) (*Watcher, error) {
+func New(
+	logger *slog.Logger, root string, recursive bool,
+	ignorePatterns []string, debounceDuration time.Duration,
+) (*Watcher, error) {
 
-	absRootPath, err := filepath.Abs(path)
-
-	if err != nil {
-		return nil, &WatcherInitError{
-			cause: fmt.Errorf("failed to resolve watch path: %w", err),
-		}
-	}
-
-	stat, err := os.Stat(absRootPath)
-
-	if err != nil {
-		return nil, &WatcherInitError{
-			cause: fmt.Errorf("failed to resolve watch path: %w", err),
-		}
-	}
-
-	if !stat.IsDir() {
-		absRootPath = filepath.Dir(absRootPath)
-	}
-
-	// we will reject any abs path
+	// we will reject any abs ignore path
 	for _, ignorePattern := range ignorePatterns {
 		if filepath.IsAbs(ignorePattern) {
 			return nil, &WatcherInitError{
@@ -271,7 +263,8 @@ func New(logger *slog.Logger, path string, ignorePatterns []string, debounceDura
 
 	newWatcher := &Watcher{
 		logger:           logger,
-		root:             absRootPath,
+		recursive:        recursive,
+		root:             root,
 		ignorePatterns:   slices.Clone(ignorePatterns),
 		debounceDuration: debounceDuration,
 	}
