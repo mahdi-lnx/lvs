@@ -118,6 +118,22 @@ func watchAndBroadcast(
 	ops := fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename // operations to watch for
 
 	err := w.Watch(ctx, ops, func(event fsnotify.Event) {
+		// change file system path to a url path
+		// before broadcasting the event
+
+		urlPath, err := filepathutil.FsPathToUrlPath(w.Root(), event.Name)
+
+		if err != nil {
+			logger.Warn(
+				"failed to convert filesystem path to url path",
+				"file", event.Name,
+				"error", err,
+			)
+			return
+		}
+
+		event.Name = urlPath
+
 		failedIds := b.Broadcast(event)
 
 		if len(failedIds) > 0 {
