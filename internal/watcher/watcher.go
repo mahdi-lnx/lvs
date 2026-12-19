@@ -38,6 +38,8 @@ type Watcher struct {
 	logger *slog.Logger
 
 	// root defines the root dir where the [Watcher] watches
+	//
+	// It remains unchanged throughout the lifetime of the [Watcher]
 	root string
 
 	// recursive specifies whether subdirectories are watched
@@ -227,6 +229,11 @@ func (w *Watcher) registerDir(rootPath string, fsw *fsnotify.Watcher) error {
 
 		return fsw.Add(path)
 	})
+}
+
+// Root returns the root dir configured for the watcher
+func (w *Watcher) Root() string {
+	return w.root
 }
 
 // isIgnored reports whether absPath matches any of the watcher's
