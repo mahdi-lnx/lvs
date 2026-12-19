@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/mahdi-lnx/lvs/internal/broadcaster"
@@ -27,7 +28,7 @@ func writeSseEvent(
 ) error {
 	sseData := sseData{
 		File: event.Name,
-		Op:   event.Op.String(),
+		Op:   strings.ToLower(event.Op.String()),
 	}
 
 	out, err := json.Marshal(sseData)
