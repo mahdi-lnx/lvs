@@ -1,7 +1,10 @@
 package filepathutil
 
 import (
+	"fmt"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 )
 
@@ -26,4 +29,28 @@ func ResolveRootDir(path string) (string, error) {
 	}
 
 	return absRootPath, nil
+}
+
+// FsPathToUrlPath converts a filesystem path to an escaped,
+// root-relative URL path
+//
+// It returns an error if the target cannot be
+// expressed as a local path relative to root
+func FsPathToUrlPath(root string, target string) (string, error) {
+	relPath, err := filepath.Rel(root, target)
+
+	if err != nil {
+		return "", err
+	}
+
+	if !filepath.IsLocal(relPath) {
+		return "", fmt.Errorf("path %q is outside root %q", target, root)
+	}
+	relPath = path.Join("/", filepath.ToSlash(relPath))
+
+	u := url.URL{
+		Path: relPath,
+	}
+
+	return u.EscapedPath(), nil
 }

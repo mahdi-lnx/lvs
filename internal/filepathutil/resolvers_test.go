@@ -93,5 +93,103 @@ func TestResolveRootDir(t *testing.T) {
 			})
 		}
 	})
+}
 
+func TestFsPathToUrlPath(t *testing.T) {
+	root := t.TempDir() // used for specifying the root to all filePath
+
+	type Test struct {
+		name        string
+		relFilePath string
+		urlPath     string
+	}
+
+	t.Run("converting valid filepaths to url paths", func(t *testing.T) {
+
+		tests := []Test{
+			{
+				name:        "file directly under root",
+				relFilePath: "index.html",
+				urlPath:     "/index.html",
+			},
+			{
+				name:        "nested file",
+				relFilePath: "components/buttons/LoadingButton.tsx",
+				urlPath:     "/components/buttons/LoadingButton.tsx",
+			},
+			{
+				name:        "path containing spaces",
+				relFilePath: "some file.html",
+				urlPath:     "/some%20file.html",
+			},
+			{
+				name:        "path containing a hash",
+				relFilePath: "img#1.png",
+				urlPath:     "/img%231.png",
+			},
+			{
+				name:        "path containing percent",
+				relFilePath: "100%.html",
+				urlPath:     "/100%25.html",
+			},
+			{
+				name:        "root directory itself",
+				relFilePath: ".",
+				urlPath:     "/",
+			},
+		}
+
+		for _, test := range tests {
+			t.Run(test.name, func(t *testing.T) {
+				absFilePath := filepath.Join(root, test.relFilePath)
+
+				urlPath, err := FsPathToUrlPath(root, absFilePath)
+
+				if err != nil {
+					t.Fatalf("expected err to be nil, got %v", err)
+				}
+
+				if urlPath != test.urlPath {
+					t.Fatalf("expected the url path to be %q, got %q", test.urlPath, urlPath)
+				}
+			})
+		}
+	})
+
+	t.Run("converting invalid filepaths to url paths", func(t *testing.T) {
+		tests := []Test{
+			{
+				name:        "file outside root",
+				relFilePath: "../index.html",
+			},
+			{
+				name:        "file two directories above root",
+				relFilePath: "../../index.html",
+			},
+			{
+				name:        "file in sibling directory",
+				relFilePath: "../styles/style.css",
+			},
+			{
+				name:        "parent directory itself",
+				relFilePath: "..",
+			},
+			{
+				name:        "nested path escaping root",
+				relFilePath: "components/../../index.html",
+			},
+		}
+
+		for _, test := range tests {
+			t.Run(test.name, func(t *testing.T) {
+				absFilePath := filepath.Join(root, test.relFilePath)
+
+				_, err := FsPathToUrlPath(root, absFilePath)
+
+				if err == nil {
+					t.Fatalf("expected err to not be nil")
+				}
+			})
+		}
+	})
 }
