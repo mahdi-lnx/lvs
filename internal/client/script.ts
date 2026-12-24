@@ -56,12 +56,72 @@ const isJsDependency = (file: string): boolean => {
     return performance.getEntriesByType("resource").some(resource => matchesResourcePath(file, resource.name));
 };
 
+/**
+ * Checks whether the file matches a link referenced by the
+ * current document or a resource recorded by the performance api
+ */
+const isCssDependency = (file: string): { success: true; styleSheet: CSSStyleSheet; } | { success: false; } => {
+
+    const dfs = (styleSheet: CSSStyleSheet | null): boolean => {
+        if(!styleSheet){
+            return false;
+        }
+
+        let cssRules;
+
+        try{
+            // this will throw if the styleSheet was as cors resource
+            cssRules = styleSheet.cssRules;
+        }
+        catch(error){
+            if(error instanceof DOMException && error.name === "SecurityError"){
+                // error likely occured because the styleSheet was a cors resource
+                return false;
+            }
+
+            throw new Error(`lvs failed to inspect ${styleSheet.href} dependencies`, { cause: error, });
+        }
+
+        for(const cssRule of cssRules){
+            if(cssRule instanceof CSSImportRule){
+                if(matchesResourcePath(file, cssRule.href) || dfs(cssRule.styleSheet)){
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    for(const styleSheet of document.styleSheets){
+        try{
+            // inline style elements have a href of ""
+            if(styleSheet.href && matchesResourcePath(file, styleSheet.href) && dfs(styleSheet)){
+                return {
+                    styleSheet: styleSheet,
+                    success: true,
+                };
+                
+            }
+        }
+        catch(error){
+            console.warn(error);
+        }
+    }
+
+    return {
+        success: false,
+    };
+};
+
 const handleSseData = (files: SseData["files"]) => {
     let documentUrl = new URL(document.URL);
 
     if(documentUrl.pathname.endsWith("/")){
         documentUrl.pathname += "index.html"
     }
+
+    const cssFilesToReload: Set<string> = new Set<string>();
 
     for(const file of files){
         if(matchesResourcePath(file, documentUrl.toString())){
@@ -80,7 +140,22 @@ const handleSseData = (files: SseData["files"]) => {
             return;
         }
 
-        //TODO: handle css dependency
+        if(type === "css"){
+            const result = isCssDependency(file);
+
+            if(result.success){
+                result.styleSheet.href && cssFilesToReload.add(result.styleSheet.href);
+            }
+        }
+    }
+
+    // reload each of the acc css file
+    for(const cssFileToReload of cssFilesToReload){
+        const link = document.querySelector(`link[href="${cssFileToReload}"]`) as HTMLLinkElement;
+        const url = new URL(link.href);
+
+        url.searchParams.set("_lvs", String(Date.now()));
+        link.href = url.toString();
     }
 };
 
