@@ -11,6 +11,10 @@ import (
 	"github.com/mahdi-lnx/lvs/internal/broadcaster"
 )
 
+// ChangedFiles represents a collection of url paths corresponding to
+// files changed within a single debounce window
+type ChangedFiles []string
+
 // sseData defines the JSON payload sent to SSE clients
 // when a filesystem event occurs
 type sseData struct {
