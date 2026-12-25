@@ -75,6 +75,10 @@ func (c *Config) Parse(args []string) error {
 		return err
 	}
 
+	if flagSet.NArg() > 0 {
+		return fmt.Errorf("lvs does not accept positional args: %q", flagSet.Args())
+	}
+
 	tempC.Ignore = ignoreFlag.GetFinalFlagValue()
 
 	err = tempC.validate()
