@@ -18,7 +18,7 @@ func main() {
 	appConfig := cli.Config{
 		Addr:        "localhost",
 		Port:        5173,
-		Verbose:     true,
+		Verbose:     false,
 		Watch:       filepath.Join("."),
 		Recursive:   true,
 		ReloadDelay: 170 * time.Millisecond,
@@ -31,6 +31,10 @@ func main() {
 			filepath.Join("build"),
 			filepath.Join("dist"),
 			filepath.Join(".next"),
+
+			// temp files that nvim creates when editing and saving a file
+			filepath.Join("*.swp"),
+			filepath.Join("*~"),
 		},
 	}
 
