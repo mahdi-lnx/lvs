@@ -65,7 +65,7 @@ const dfsOnStyleSheet = (file: string, styleSheet: CSSStyleSheet | null): boolea
             return false;
         }
 
-        let cssRules;
+        let cssRules: CSSRuleList;
 
         try{
             // this will throw if the styleSheet was as cors resource
