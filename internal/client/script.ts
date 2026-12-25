@@ -16,7 +16,7 @@ type DependencyType = "js" | "css" | "unknown"
 
 
 /**
- * Determines the type of a potential dependency 
+ * getDependencyType determines the type of a potential dependency 
  * based on its url path extension
  */
 const getDependencyType = (file: string): DependencyType => {
@@ -30,9 +30,10 @@ const getDependencyType = (file: string): DependencyType => {
 };
 
 /**
- * Checks whether a changed file and a resource url share
- * the same origin and pathname, ignoring query parameters
- * and fragments
+ * matchesResourcePath checks whether a changed file and a resource url share
+ * the same origin and pathname
+ *
+ * It ignoring query parameters and fragments
  */
 const matchesResourcePath = (file: string, resource: string) => {
     const fileUrl = new URL(file, location.origin);
@@ -42,7 +43,7 @@ const matchesResourcePath = (file: string, resource: string) => {
 };
 
 /**
- * Checks whether the file matches a script referenced by the
+ * isJsDependency checks whether the file matches a script referenced by the
  * current document or a resource recorded by the performance api
  */
 const isJsDependency = (file: string): boolean => {
@@ -57,13 +58,10 @@ const isJsDependency = (file: string): boolean => {
 };
 
 /**
- * Checks whether the file matches a link referenced by the
- * current document or a resource recorded by the performance api
+ * dfsOnStyleSheet recursively searches a stylesheet's import rules for the given file
  */
-const isCssDependency = (file: string): { success: true; styleSheet: CSSStyleSheet; } | { success: false; } => {
-
-    const dfs = (styleSheet: CSSStyleSheet | null): boolean => {
-        if(!styleSheet){
+const dfsOnStyleSheet = (file: string, styleSheet: CSSStyleSheet | null): boolean => {
+        if(!styleSheet || file.trim() === ""){
             return false;
         }
 
@@ -76,6 +74,7 @@ const isCssDependency = (file: string): { success: true; styleSheet: CSSStyleShe
         catch(error){
             if(error instanceof DOMException && error.name === "SecurityError"){
                 // error likely occured because the styleSheet was a cors resource
+                // so we skip stylesheets whose rules cannot be inspected
                 return false;
             }
 
@@ -84,24 +83,31 @@ const isCssDependency = (file: string): { success: true; styleSheet: CSSStyleShe
 
         for(const cssRule of cssRules){
             if(cssRule instanceof CSSImportRule){
-                if(matchesResourcePath(file, cssRule.href) || dfs(cssRule.styleSheet)){
+                if(matchesResourcePath(file, cssRule.href) || dfsOnStyleSheet(file, cssRule.styleSheet)){
                     return true;
                 }
             }
         }
 
         return false;
-    }
+}
+
+/**
+ * isCssDependency checks whether the given file is a direct or indirect CSS dependency
+ * of the current document and returns all affected root stylesheets
+ *
+ * Nested imports are searched recursively, while inaccessible
+ * stylesheet(e.g, cors stylesheets) rules are skipped
+ */
+const isCssDependency = (file: string): { isDependency: true; styleSheets: CSSStyleSheet[]; } | { isDependency: false; } => {
+
+    const styleSheets: CSSStyleSheet[] = [];
 
     for(const styleSheet of document.styleSheets){
         try{
-            // inline style elements have a href of ""
-            if(styleSheet.href && matchesResourcePath(file, styleSheet.href) && dfs(styleSheet)){
-                return {
-                    styleSheet: styleSheet,
-                    success: true,
-                };
-                
+            // style elements have a href of null
+            if((styleSheet.href && matchesResourcePath(file, styleSheet.href)) || dfsOnStyleSheet(file, styleSheet)){
+                styleSheets.push(styleSheet);
             }
         }
         catch(error){
@@ -109,19 +115,36 @@ const isCssDependency = (file: string): { success: true; styleSheet: CSSStyleShe
         }
     }
 
+    if(styleSheets.length > 0){
+        return {
+            isDependency: true,
+            styleSheets,
+        };
+    }
+
     return {
-        success: false,
+        isDependency: false,
     };
 };
 
+/**
+ * handleSseData processes a batch of changed files, prioritizing full page reloads
+ * over stylesheet refreshes
+ *
+ * Each affected stylesheet is refreshed at most once per batch
+ */
 const handleSseData = (files: SseData["files"]) => {
-    let documentUrl = new URL(document.URL);
+    const documentUrl = new URL(document.URL);
 
     if(documentUrl.pathname.endsWith("/")){
+        // note that the server doesnt redirect requests such as / to /index.html
+
         documentUrl.pathname += "index.html"
     }
 
-    const cssFilesToReload: Set<string> = new Set<string>();
+    // we use a set here to ensure that each affected stylesheet is reloaded 
+    // at most once per batch, even if multiple of its dependencies have changed
+    const cssLinkElements = new Set<HTMLLinkElement>(); 
 
     for(const file of files){
         if(matchesResourcePath(file, documentUrl.toString())){
@@ -143,19 +166,29 @@ const handleSseData = (files: SseData["files"]) => {
         if(type === "css"){
             const result = isCssDependency(file);
 
-            if(result.success){
-                result.styleSheet.href && cssFilesToReload.add(result.styleSheet.href);
+            if(result.isDependency){
+                for(const styleSheet of result.styleSheets){
+                    const node = styleSheet.ownerNode;
+
+                    if(node instanceof HTMLLinkElement){
+                        cssLinkElements.add(node);
+                    }
+                    else if(node instanceof HTMLStyleElement){
+                        location.reload();
+                        return;
+                    }
+                }
             }
+            
         }
     }
 
-    // reload each of the acc css file
-    for(const cssFileToReload of cssFilesToReload){
-        const link = document.querySelector(`link[href="${cssFileToReload}"]`) as HTMLLinkElement;
-        const url = new URL(link.href);
+    // refresh each affected stylesheet using a cache-busting query parameter
+    for(const cssLinkElement of cssLinkElements){
+        const url = new URL(cssLinkElement.href);
 
         url.searchParams.set("_lvs", String(Date.now()));
-        link.href = url.toString();
+        cssLinkElement.href = url.toString();
     }
 };
 
