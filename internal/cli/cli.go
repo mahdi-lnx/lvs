@@ -94,7 +94,7 @@ func (c *Config) validate() error {
 	var errs []error
 
 	if c.Port < 0 || c.Port > 65_535 {
-		errs = append(errs, errors.New("A valid 'port' must be >= 0 and < 65,535"))
+		errs = append(errs, errors.New("A valid 'port' must be between 0 and 65,535"))
 	}
 
 	if _, err := net.LookupIP(c.Addr); c.Addr != "" && err != nil {
@@ -102,7 +102,7 @@ func (c *Config) validate() error {
 	}
 
 	if c.ReloadDelay < 0 {
-		errs = append(errs, errors.New("A valid 'reload-delay' be positive"))
+		errs = append(errs, errors.New("A valid 'reload-delay' must be non-negative"))
 	}
 
 	// check if the watch path exist
