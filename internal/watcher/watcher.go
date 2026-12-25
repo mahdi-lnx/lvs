@@ -298,20 +298,18 @@ func (w *Watcher) isIgnored(absPath string) (bool, error) {
 //
 // # The root must be an abs dir path
 //
-// Ignore patterns must be relative. Patterns without path separators
-// match base names at any directory depth, while patterns containing
+// # Ignore patterns must be relative and conform to the glob syntax supported by [filepath.Match]
+//
+// Patterns without path separators match base names at any directory depth, while patterns containing
 // path separators are evaluated relative to the watcher's root
 func New(
 	logger *slog.Logger, root string, recursive bool,
 	ignorePatterns []string, debounceDuration time.Duration,
 ) (*Watcher, error) {
 
-	// we will reject any abs ignore path
-	for _, ignorePattern := range ignorePatterns {
-		if filepath.IsAbs(ignorePattern) {
-			return nil, &WatcherInitError{
-				cause: fmt.Errorf("ignore pattern '%s' must be relative", ignorePattern),
-			}
+	if err := filepathutil.ValidateIgnorePatterns(ignorePatterns); err != nil {
+		return nil, &WatcherInitError{
+			cause: err,
 		}
 	}
 
