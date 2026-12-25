@@ -14,6 +14,11 @@ type SseData = {
  */
 type DependencyType = "js" | "css" | "unknown"
 
+/**
+ * CSSElement represents a html element that defines or references
+ * a stylesheet in the document
+ */
+type CSSElement = HTMLLinkElement | HTMLStyleElement;
 
 /**
  * getDependencyType determines the type of a potential dependency 
@@ -34,12 +39,22 @@ const getDependencyType = (file: string): DependencyType => {
  * the same origin and pathname
  *
  * It ignoring query parameters and fragments
+ *
+ * It returns false if either URL cannot be parsed.
  */
 const matchesResourcePath = (file: string, resource: string) => {
-    const fileUrl = new URL(file, location.origin);
-    const resourceUrl = new URL(resource);
+    try{
+        const fileUrl = new URL(file, location.origin);
+        const resourceUrl = new URL(resource);
 
-    return fileUrl.origin === resourceUrl.origin && fileUrl.pathname === resourceUrl.pathname;
+        return fileUrl.origin === resourceUrl.origin && fileUrl.pathname === resourceUrl.pathname;
+    }
+    catch(error){
+        if(error instanceof TypeError){
+            return false;
+        }
+        throw error;
+    }
 };
 
 /**
@@ -93,21 +108,31 @@ const dfsOnStyleSheet = (file: string, styleSheet: CSSStyleSheet | null): boolea
 }
 
 /**
- * isCssDependency checks whether the given file is a direct or indirect CSS dependency
- * of the current document and returns all affected root stylesheets
+ * isCssDependency checks whether the given file is a direct or indirect
+ * css dependency of the current document and returns all affected
+ * link and style elements
  *
- * Nested imports are searched recursively, while inaccessible
- * stylesheet(e.g, cors stylesheets) rules are skipped
+ * Direct dependencies are detected even if their stylesheets have not
+ * loaded successfully
+ *
+ * Nested imports are searched recursively, while inaccessible stylesheet rules 
+ * (e.g, rules from cors stylesheets) are skipped
  */
-const isCssDependency = (file: string): { isDependency: true; styleSheets: CSSStyleSheet[]; } | { isDependency: false; } => {
+const isCssDependency = (file: string): { isDependency: true; cssElements: CSSElement[]; } | { isDependency: false; } => {
 
-    const styleSheets: CSSStyleSheet[] = [];
+    const cssElements: CSSElement[] = [];
 
-    for(const styleSheet of document.styleSheets){
+    const nodes = document.querySelectorAll<CSSElement>(`link[rel~="stylesheet"], style`);
+
+    for(const node of nodes){
         try{
-            // style elements have a href of null
-            if((styleSheet.href && matchesResourcePath(file, styleSheet.href)) || dfsOnStyleSheet(file, styleSheet)){
-                styleSheets.push(styleSheet);
+            // check the link's url directly to detect dependencies
+            // even when their stylesheets have failed to load
+            if(node instanceof HTMLLinkElement && node.href && matchesResourcePath(file, node.href)){
+                cssElements.push(node);
+            }
+            else if(dfsOnStyleSheet(file, node.sheet)){
+                cssElements.push(node);
             }
         }
         catch(error){
@@ -115,10 +140,10 @@ const isCssDependency = (file: string): { isDependency: true; styleSheets: CSSSt
         }
     }
 
-    if(styleSheets.length > 0){
+    if(cssElements.length > 0){
         return {
             isDependency: true,
-            styleSheets,
+            cssElements
         };
     }
 
@@ -167,13 +192,11 @@ const handleSseData = (files: SseData["files"]) => {
             const result = isCssDependency(file);
 
             if(result.isDependency){
-                for(const styleSheet of result.styleSheets){
-                    const node = styleSheet.ownerNode;
-
-                    if(node instanceof HTMLLinkElement){
-                        cssLinkElements.add(node);
+                for(const cssElement of result.cssElements){
+                    if(cssElement instanceof HTMLLinkElement){
+                        cssLinkElements.add(cssElement);
                     }
-                    else if(node instanceof HTMLStyleElement){
+                    else if(cssElement instanceof HTMLStyleElement){
                         location.reload();
                         return;
                     }
