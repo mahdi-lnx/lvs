@@ -1,4 +1,6 @@
-// debounce provides debouncing functionallity
+// package debounce provides debouncing functionallity
+//
+// # This package is currently unused by lvs and is retained for potential future use. It may be removed in a future release
 package debounce
 
 import (
