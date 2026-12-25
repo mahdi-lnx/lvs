@@ -3,5 +3,7 @@ package client
 
 import _ "embed"
 
+//go:generate tsc
+
 //go:embed script.js
 var Script []byte
