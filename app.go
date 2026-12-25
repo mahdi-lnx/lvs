@@ -209,6 +209,14 @@ func run(ctx context.Context, config cli.Config, logger *slog.Logger) error {
 
 	server := newServer(childCtx, config, b, root, logger)
 
+	// we init the listener ourselves because
+	// we need to know which port the os assigns if the user specified port 0
+	ln, err := net.Listen("tcp", server.Addr)
+
+	if err != nil {
+		return fmt.Errorf("failed to listen on %q: %w", server.Addr, err)
+	}
+
 	var wg sync.WaitGroup
 
 	var watchErr error
@@ -231,13 +239,13 @@ func run(ctx context.Context, config cli.Config, logger *slog.Logger) error {
 
 	logger.Info(
 		"starting server",
-		"addr", server.Addr,
+		"addr", ln.Addr().String(),
 		"watching", absRootPath,
 		"recursive", config.Recursive,
 		"reload_delay_seconds", config.ReloadDelay.Seconds(),
 	)
 
-	err = server.ListenAndServe()
+	err = server.Serve(ln)
 
 	// stop background operations even if the server
 	// terminates unexpectedly
