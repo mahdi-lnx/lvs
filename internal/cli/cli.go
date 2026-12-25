@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/mahdi-lnx/lvs/internal/filepathutil"
 	multivalueflag "github.com/mahdi-lnx/lvs/internal/multivalueflag"
 )
 
@@ -107,6 +108,10 @@ func (c *Config) validate() error {
 
 	if c.ReloadDelay < 0 {
 		errs = append(errs, errors.New("A valid 'reload-delay' must be non-negative"))
+	}
+
+	if err := filepathutil.ValidateIgnorePatterns(c.Ignore); err != nil {
+		errs = append(errs, err)
 	}
 
 	// check if the watch path exist
