@@ -1,5 +1,5 @@
 // package watcher implements recursive file system watching
-// with configurable ignore patterns and event debouncing
+// with configurable ignore patterns and debounced event batching
 package watcher
 
 import (
@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
-	"github.com/mahdi-lnx/lvs/internal/debounce"
 	"github.com/mahdi-lnx/lvs/internal/filepathutil"
 )
 
@@ -32,12 +31,18 @@ func (err *WatcherInitError) Unwrap() error {
 	return err.cause
 }
 
+// EventBatch stores the latest filesystem event for each unique file path
+// within a debounce window
+type EventBatch map[string]fsnotify.Event
+
 // Watcher defines a file system watcher
 type Watcher struct {
 	// logger is the [slog.Logger] used to log events
 	logger *slog.Logger
 
 	// root defines the root dir where the [Watcher] watches
+	//
+	// It remains unchanged throughout the lifetime of the [Watcher]
 	root string
 
 	// recursive specifies whether subdirectories are watched
@@ -46,19 +51,21 @@ type Watcher struct {
 	// ignorePatterns contains filePath patterns to ignore
 	ignorePatterns []string
 
-	// debounceDuration is the duration passed to [debounce.Debouncer] internally by [Watcher.Watch]
+	// debounceDuration defines how long the [Watcher] waits after
+	// the last matching event before dispatching an event batch
 	debounceDuration time.Duration
 }
 
 // Watch watches the root directory and, if recursive watching
 // is enabled, its non-ignored subdirectories
 //
-// Events matching any of the requested operations are debounced
-// before being passed to listener
+// Events matching any of the requested operations are accumulated into batches,
+// retaining only the latest event for each file path. Each batch is delivered
+// to listener after the debounce duration has elapsed without further matching events
 //
 // Watch blocks until the context is canceled or both underlying
 // watcher channels are closed
-func (w *Watcher) Watch(ctx context.Context, ops fsnotify.Op, listener func(fsnotify.Event)) error {
+func (w *Watcher) Watch(ctx context.Context, ops fsnotify.Op, listener func(EventBatch)) error {
 
 	fsw, err := fsnotify.NewWatcher()
 
@@ -92,17 +99,47 @@ func (w *Watcher) Watch(ctx context.Context, ops fsnotify.Op, listener func(fsno
 	return nil
 }
 
+// batchBufferSize defines the max number of pending event batches
+// that can be queued before event collection blocks
+const batchBufferSize = 17
+
 // handleEvents processes file system events from fsw and registers
 // newly created non-ignored directories when recursive watching is enabled
 //
-// # Matching events are debounced before being passed to listener
+// Matching events are accumulated into debounced batches and dispatched
+// to listener sequentially through a dedicated goroutine
 //
 // It blocks until the context is canceled or the events channel is closed
 func (w *Watcher) handleEvents(
 	ctx context.Context, fsw *fsnotify.Watcher,
-	ops fsnotify.Op, listener func(fsnotify.Event),
+	ops fsnotify.Op, listener func(EventBatch),
 ) {
-	debouncer := debounce.NewDebouncer(w.debounceDuration)
+
+	timer := time.NewTimer(w.debounceDuration)
+	timer.Stop() // prevent the timer from firing when no events have arrived yet
+	defer timer.Stop()
+
+	batchedEvents := make(EventBatch)
+	batchedEventsCh := make(chan EventBatch, batchBufferSize)
+
+	var wg sync.WaitGroup
+
+	// dispatch batches using a seperate goroutine to prevent slow
+	// listeners from blocking the watcher while buffer space is available
+	wg.Go(func() {
+		for batchedEvents := range batchedEventsCh {
+			if ctx.Err() != nil {
+				return
+			}
+			listener(batchedEvents)
+		}
+	})
+
+	defer func() {
+		close(batchedEventsCh)
+
+		wg.Wait()
+	}()
 
 	for {
 		select {
@@ -156,11 +193,23 @@ func (w *Watcher) handleEvents(
 				continue
 			}
 
-			debouncer.Debounce(func() {
-				if ctx.Err() == nil {
-					listener(event)
-				}
-			})
+			batchedEvents[event.Name] = event
+
+			// because a matching event was encountered, we will reset the timer
+			// Note that this approach has a potential starvation problem
+			// of the prev events
+
+			timer.Reset(w.debounceDuration)
+
+		case <-timer.C:
+			select {
+			case batchedEventsCh <- batchedEvents:
+			case <-ctx.Done():
+				return
+			}
+
+			batchedEvents = make(EventBatch) // reset state
+
 		case <-ctx.Done():
 			return
 		}
@@ -227,6 +276,11 @@ func (w *Watcher) registerDir(rootPath string, fsw *fsnotify.Watcher) error {
 
 		return fsw.Add(path)
 	})
+}
+
+// Root returns the root dir configured for the watcher
+func (w *Watcher) Root() string {
+	return w.root
 }
 
 // isIgnored reports whether absPath matches any of the watcher's

@@ -6,18 +6,22 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
+	"time"
 
 	"github.com/mahdi-lnx/lvs/internal/cli"
 )
 
 func main() {
 	appConfig := cli.Config{
-		Addr:      "localhost",
-		Port:      5173,
-		Verbose:   true,
-		Watch:     filepath.Join("."),
-		Recursive: true,
+		Addr:        "localhost",
+		Port:        5173,
+		Verbose:     true,
+		Watch:       filepath.Join("."),
+		Recursive:   true,
+		ReloadDelay: 170 * time.Millisecond,
 		Ignore: []string{
 			// common files/dirs paths to ignore in the js community
 			filepath.Join(".git"),
@@ -43,7 +47,12 @@ func main() {
 
 	logger := newAppLogger(appConfig.Verbose)
 
-	ctx := context.TODO() //TODO: finish this ctx setup
+	ctx, cancelCtx := signal.NotifyContext(
+		context.Background(),
+		syscall.SIGINT, syscall.SIGTERM,
+	)
+
+	defer cancelCtx()
 
 	err = run(ctx, appConfig, logger)
 

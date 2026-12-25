@@ -116,7 +116,7 @@ func NewStaticHandler(root *os.Root) http.Handler {
 			defer f.Close()
 		}
 
-		if stat.Mode().IsRegular() {
+		if !stat.Mode().IsRegular() {
 			handleError(w, r, errNotRegularFile)
 			return
 		}

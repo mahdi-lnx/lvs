@@ -36,7 +36,7 @@ const (
 // static file and SSE handlers
 func newServer(
 	ctx context.Context, config cli.Config,
-	b *broadcaster.Broadcaster[fsnotify.Event],
+	b *broadcaster.Broadcaster[handlers.ChangedFiles],
 	root *os.Root, logger *slog.Logger,
 ) *http.Server {
 
@@ -105,26 +105,63 @@ func shutdownServer(server *http.Server, logger *slog.Logger) {
 	}
 }
 
-// watchAndBroadcast watches for filesystem changes and
-// broadcasts the resulting events to subscribers
+// extractChangedFiles extracts the changed file paths from an event batch
+// and converts them to URL paths relative to root.
+//
+// Paths that cannot be converted are logged and skipped
+func extractChangedFiles(
+	batchedEvents watcher.EventBatch,
+	root string,
+	logger *slog.Logger,
+) handlers.ChangedFiles {
+	changedFiles := make(handlers.ChangedFiles, 0, len(batchedEvents))
+
+	for filepath := range batchedEvents {
+		// change a file system path to a url path
+
+		urlPath, err := filepathutil.FsPathToUrlPath(root, filepath)
+
+		if err != nil {
+			logger.Warn(
+				"failed to convert filesystem path to url path",
+				"file", filepath,
+				"error", err,
+			)
+			continue
+		}
+		changedFiles = append(changedFiles, urlPath)
+	}
+
+	return changedFiles
+}
+
+// watchAndBroadcast watches for filesystem changes,
+// converts each debounced event batch into URL paths,
+// and broadcasts the resulting collection to subscribers
 //
 // It returns an error if the filesystem watcher fails
 func watchAndBroadcast(
 	ctx context.Context, w *watcher.Watcher,
-	b *broadcaster.Broadcaster[fsnotify.Event],
+	b *broadcaster.Broadcaster[handlers.ChangedFiles],
 	logger *slog.Logger,
 ) error {
 
 	ops := fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename // operations to watch for
 
-	err := w.Watch(ctx, ops, func(event fsnotify.Event) {
-		failedIds := b.Broadcast(event)
+	err := w.Watch(ctx, ops, func(batchedEvents watcher.EventBatch) {
+
+		changedFiles := extractChangedFiles(batchedEvents, w.Root(), logger)
+
+		if len(changedFiles) == 0 {
+			return
+		}
+
+		failedIds := b.Broadcast(changedFiles)
 
 		if len(failedIds) > 0 {
 			logger.Warn(
 				"broadcast delivery timed out",
-				"file", event.Name,
-				"op", event.Op.String(),
+				"files", changedFiles,
 				"subscriber_ids", failedIds,
 			)
 		}
@@ -168,7 +205,7 @@ func run(ctx context.Context, config cli.Config, logger *slog.Logger) error {
 		return fmt.Errorf("failed to create a new watcher: %w", err)
 	}
 
-	b := broadcaster.New[fsnotify.Event](broadcastTimeout, subscriberBuffSize)
+	b := broadcaster.New[handlers.ChangedFiles](broadcastTimeout, subscriberBuffSize)
 
 	server := newServer(childCtx, config, b, root, logger)
 

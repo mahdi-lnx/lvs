@@ -6,37 +6,37 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/fsnotify/fsnotify"
 	"github.com/mahdi-lnx/lvs/internal/broadcaster"
 )
 
+// ChangedFiles represents a collection of url paths corresponding to
+// files changed within a single debounce window
+type ChangedFiles []string
+
 // sseData defines the JSON payload sent to SSE clients
-// when a filesystem event occurs
 type sseData struct {
-	File string `json:"file"`
-	Op   string `json:"op"`
+	Files ChangedFiles `json:"files"`
 }
 
-// writeSseEvent marshals a filesystem event into json,
+// writeSSEEvent marshals the changed files into json,
 // writes it to the SSE stream, and flushes the response
 //
 // It returns an error if any operation goes wrong
 func writeSseEvent(
 	c *http.ResponseController,
-	w http.ResponseWriter, event fsnotify.Event,
+	w http.ResponseWriter, changedFiles ChangedFiles,
 ) error {
-	sseData := sseData{
-		File: event.Name,
-		Op:   event.Op.String(),
+	data := sseData{
+		Files: changedFiles,
 	}
 
-	out, err := json.Marshal(sseData)
+	out, err := json.Marshal(data)
 
 	if err != nil {
 		return fmt.Errorf("marshal sse data: %w", err)
 	}
 
-	_, err = fmt.Fprintf(w, "data: %s \n\n", out)
+	_, err = fmt.Fprintf(w, "data: %s\n\n", out)
 
 	if err != nil {
 		return fmt.Errorf("write sse data: %w", err)
@@ -53,9 +53,9 @@ func writeSseEvent(
 	return nil
 }
 
-// NewSSEHandler creates an HTTP handler that streams
-// filesystem events to connected clients using SSE
-func NewSSEHandler(b *broadcaster.Broadcaster[fsnotify.Event], logger *slog.Logger) http.Handler {
+// NewSSEHandler creates an HTTP handler that streams batched
+// file-change notifications to connected clients using sse
+func NewSSEHandler(b *broadcaster.Broadcaster[ChangedFiles], logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 		c := http.NewResponseController(w)
@@ -86,7 +86,7 @@ func NewSSEHandler(b *broadcaster.Broadcaster[fsnotify.Event], logger *slog.Logg
 
 		for {
 			select {
-			case event, ok := <-ch:
+			case changedFiles, ok := <-ch:
 				// note, this is not technically nessasary as this
 				// handler is the only one that calls unsubscribe
 				// however, its better to be defensive
@@ -95,7 +95,7 @@ func NewSSEHandler(b *broadcaster.Broadcaster[fsnotify.Event], logger *slog.Logg
 					return
 				}
 
-				if err := writeSseEvent(c, w, event); err != nil {
+				if err := writeSseEvent(c, w, changedFiles); err != nil {
 					if ctx.Err() != nil {
 						childLogger.Debug(
 							"sse client got disconnected",
@@ -112,8 +112,7 @@ func NewSSEHandler(b *broadcaster.Broadcaster[fsnotify.Event], logger *slog.Logg
 
 				childLogger.Debug(
 					"sse event sent",
-					"file", event.Name,
-					"op", event.Op.String(),
+					"files", changedFiles,
 				)
 			case <-ctx.Done():
 				return

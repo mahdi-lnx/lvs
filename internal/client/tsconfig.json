@@ -1,0 +1,24 @@
+{ 
+    "compilerOptions": { 
+        "module": "es2022",
+        "target": "es2022",
+        "types": [],
+
+        "noEmitOnError": true,
+        "noUncheckedIndexedAccess": true,
+        "exactOptionalPropertyTypes": true,
+        "strict": true,
+        "noImplicitReturns": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "noFallthroughCasesInSwitch": true,
+        "noPropertyAccessFromIndexSignature": true,
+        "noImplicitOverride": true,
+        "verbatimModuleSyntax": true,
+        "isolatedModules": true,
+        "noUncheckedSideEffectImports": true,
+        "moduleDetection": "force",
+        "skipLibCheck": true 
+    },
+    "files": [ "script.ts" ]
+}

@@ -13,7 +13,7 @@ import (
 // for injection into HTML documents
 var script = slices.Concat(
 	[]byte("<!-- Live-reload script injected by lvs -->"),
-	[]byte("<script>"),
+	[]byte("<script type=\"module\">"),
 	client.Script,
 	[]byte("</script>"),
 )
