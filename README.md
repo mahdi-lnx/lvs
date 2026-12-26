@@ -187,6 +187,11 @@ For example, on Unix-like systems:
 | `src/generated` | `src/generated` | `lib/src/generated` |
 | `public/temp` | `public/temp` | `src/public/temp` |
 | `./.git` | `.git` | `src/.git` |
+| `node_modules/` | `node_modules` | `src/node_modules` |
+| `./node_modules/` | `node_modules` | `src/node_modules` |
+
+A trailing path separator does not restrict a pattern to directories, but it does cause the 
+pattern to be matched against root-relative paths.
 
 Ignoring a directory prevents it and its descendants from being watched.
 
